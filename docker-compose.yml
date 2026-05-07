@@ -1,0 +1,81 @@
+version: '3.9'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: smartbiz_postgres
+    environment:
+      POSTGRES_USER: smartbiz
+      POSTGRES_PASSWORD: smartbiz_password
+      POSTGRES_DB: smartbiz_db
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U smartbiz -d smartbiz_db']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - smartbiz_network
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: smartbiz_backend
+    environment:
+      DATABASE_URL: postgresql://smartbiz:smartbiz_password@postgres:5432/smartbiz_db?schema=public
+      JWT_SECRET: ${JWT_SECRET:-smartbiz-jwt-secret-change-in-production}
+      JWT_EXPIRES_IN: 15m
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-smartbiz-refresh-secret-change-in-production}
+      JWT_REFRESH_EXPIRES_IN: 7d
+      PORT: 3001
+      NODE_ENV: production
+      FRONTEND_URL: http://localhost:3000
+      AI_SERVICE_URL: http://ai-service:8000
+    ports:
+      - '3001:3001'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - smartbiz_network
+
+  ai-service:
+    build:
+      context: ./ai-service
+      dockerfile: Dockerfile
+    container_name: smartbiz_ai
+    environment:
+      DATABASE_URL: postgresql://smartbiz:smartbiz_password@postgres:5432/smartbiz_db?schema=public
+    ports:
+      - '8000:8000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - smartbiz_network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: smartbiz_frontend
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:3001/api/v1
+      NEXT_PUBLIC_AI_URL: http://localhost:8000
+    ports:
+      - '3000:3000'
+    depends_on:
+      - backend
+    networks:
+      - smartbiz_network
+
+volumes:
+  postgres_data:
+
+networks:
+  smartbiz_network:
+    driver: bridge
